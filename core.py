@@ -9,14 +9,22 @@ def get_stations(s):
     st.update(s.get("custom_stations", {}))
     return st
 
-def get_track_dist_km(s, a, b):
-    st = get_stations(s)
+def get_track_dist_km(s: dict, a: str, b: str, st: dict = None) -> float:
+    """Расстояние между станциями a и b, км (минимум 1.2).
+
+    ``st`` — необязательный уже полученный словарь станций, чтобы не
+    копировать его повторно в циклах (например, в total_km).
+    """
+    if st is None:
+        st = get_stations(s)
     _, x1, y1, _ = st[a]; _, x2, y2, _ = st[b]
     return round(max(1.2, math.hypot(x2 - x1, y2 - y1) / 110.0), 1)
 
-def total_km(s):
-    return round(sum(get_track_dist_km(s, a, b) for a, b in s["built_tracks"]
-                     if a in get_stations(s) and b in get_stations(s)), 1)
+def total_km(s: dict) -> float:
+    """Суммарная длина построенных путей, км (станции берутся один раз)."""
+    st = get_stations(s)
+    return round(sum(get_track_dist_km(s, a, b, st) for a, b in s["built_tracks"]
+                     if a in st and b in st), 1)
 
 def can_route_turnaround(s, route):
     stops = route["stops"]
@@ -72,7 +80,7 @@ def new_state(city_id, year, settings):
             "assigned": assigned, "trams": sum(assigned.values()), "sme": False,
         })
     return {
-        "version": "1.5.1", "city": city_id, "year": year, "month": 1, "day": 1,
+        "version": "1.5.2", "city": city_id, "year": year, "month": 1, "day": 1,
         "money": money, "rep": 65, "fleet": fleet,
         "built_tracks": [list(p) for p in c["start_tracks"]],
         "routes": routes, "turnarounds": turnarounds,
@@ -155,3 +163,41 @@ def mayor_phase(m):
     if m < 60: return 1
     if m < 90: return 2
     return 3
+
+def apply_cheat(s: dict, code: str) -> str:
+    """Применить классический чит-код к состоянию игры ``s`` (мутирует его).
+
+    Коды вводятся латиницей, регистр и пробелы по краям не важны:
+      * mm95   — +50 000 рублей в кассу;
+      * tatra  — +4 вагона Tatra T3SU и +2 вагона ЛВС-86Т;
+      * mervse — давление мэра 0%, любовь жителей 100%;
+      * iddqd  — переключить бессмертие (godmode);
+      * vityaz — +2 вагона «Витязь-М» (71-931М);
+      * year   — перемотка времени на +5 лет (открывает новые модели).
+
+    Возвращает сообщение для игрового лога. Неизвестный код не меняет
+    состояние. Совместимо с модами: выданные вагоны хранятся в ``fleet``
+    по строковым ID, как при обычной покупке.
+    """
+    code = code.strip().lower()
+    if code == "mm95":
+        s["money"] += 50000
+        return "💰 [ЧИТ] +50 000 руб.!"
+    if code == "tatra":
+        s["fleet"]["3"] = s["fleet"].get("3", 0) + 4
+        s["fleet"]["7"] = s["fleet"].get("7", 0) + 2
+        return "🚋 [ЧИТ] +4 Tatra T3SU и +2 ЛВС-86Т!"
+    if code == "mervse":
+        s["mayor"] = 0
+        s["rep"] = 100
+        return "🏛️ [ЧИТ] Мэр в отставке! Любовь 100%!"
+    if code == "iddqd":
+        s["godmode"] = not s.get("godmode", False)
+        return f"👑 [ЧИТ] Бессмертие: {'ВКЛ' if s['godmode'] else 'ВЫКЛ'}"
+    if code == "vityaz":
+        s["fleet"]["11"] = s["fleet"].get("11", 0) + 2
+        return "🚄 [ЧИТ] В депо прибыли 2 новеньких «Витязь-М»!"
+    if code == "year":
+        s["year"] += 5
+        return f"⏩ [ЧИТ] Перемотка времени! Наступил {s['year']} год."
+    return "❓ Неизвестный код."

@@ -1,7 +1,7 @@
-# main.py — Tram Tycoon v1.5.1
+# main.py — Tram Tycoon v1.5.2
 import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
-import json, os, sys, random, math, time
+import json, os, sys, random, math, time, glob
 
 if getattr(sys, "frozen", False):
     BASE_DIR = os.path.dirname(sys.executable)
@@ -10,23 +10,57 @@ else:
 
 from settings import load_settings, save_settings
 from modding import load_mods
+from saves import list_saves, load_save, slot_path
 from i18n import tr, set_language, LANGUAGES, month_name, STRINGS
 from data_trams import TRAMS, TWO_CAB_TRAMS, NO_SME_TRAMS
 from data_cities import CITIES
 from data_news import NEWS_EVENTS
 from core import (new_state, calc_economy, total_km, get_stations, get_track_dist_km,
-                  can_route_turnaround, get_assigned_counts, mayor_phase)
+                  can_route_turnaround, get_assigned_counts, mayor_phase, apply_cheat)
 from tutorial import show_tutorial
 from map_editor import MapEditor
 from tram_render import draw_tram
 
-VERSION = "1.5.1"
+VERSION = "1.5.2"
 SAVE_FILES = [
     os.path.join(BASE_DIR, f"tram_tycoon_v{VERSION}.json"),
+    os.path.join(BASE_DIR, "tram_tycoon_v1.5.1.json"),
     os.path.join(BASE_DIR, "tram_tycoon_v1.5.0.json"),
     os.path.join(BASE_DIR, "tram_tycoon.json"),
 ]
 SAVE_FILE = SAVE_FILES[0]
+
+MODS_DISABLED_DIR = os.path.join(BASE_DIR, "mods", "disabled")
+
+
+def mod_files() -> list:
+    """Список модов парами (путь, включён): включённые в mods/, выключенные в mods/disabled/."""
+    out = []
+    mods_dir = os.path.join(BASE_DIR, "mods")
+    for enabled, directory in ((True, mods_dir), (False, MODS_DISABLED_DIR)):
+        for path in sorted(glob.glob(os.path.join(directory, "*.json"))):
+            out.append((path, enabled))
+    return out
+
+
+def toggle_mod(path: str) -> str:
+    """Перенести файл мода между mods/ и mods/disabled/; вернуть новый путь.
+
+    Файл не удаляется: выключение обратимо. При совпадении имён в целевой
+    папке добавляется суффикс _1, _2, ... чтобы ничего не перезаписать.
+    """
+    fname = os.path.basename(path)
+    enabled = os.path.dirname(os.path.abspath(path)) != MODS_DISABLED_DIR
+    dest_dir = MODS_DISABLED_DIR if enabled else os.path.join(BASE_DIR, "mods")
+    os.makedirs(dest_dir, exist_ok=True)
+    base, ext = os.path.splitext(fname)
+    dest = os.path.join(dest_dir, fname)
+    i = 1
+    while os.path.exists(dest):
+        dest = os.path.join(dest_dir, f"{base}_{i}{ext}")
+        i += 1
+    os.rename(path, dest)
+    return dest
 
 EXTRA = {
 "ru": {
@@ -54,6 +88,23 @@ EXTRA = {
  "mayor.article_desc": "📰 Статья в газету (1500р) — -20% давление мэра, +8% любовь",
  "mayor.strike_desc": "✊ Забастовка (бесплатно, от 40% любви) — -35% мэр, -10% любовь",
  "btn.cancel_mode": "❌ Сброс режима", "btn.tutorial": "🎓 Обучение",
+ "cheat.prompt": "Введите чит-код (латиницей, регистр не важен):",
+ "menu.choose_save": "🗂 Выбрать сохранение",
+ "btn.save_slot": "🗂",
+ "hud.log_title": "📋 Сводка диспетчера",
+ "saves.title": "🗂 Сохранения",
+ "saves.name": "Файл", "saves.city": "Город", "saves.year": "Год",
+ "saves.money": "Касса", "saves.date": "Дата",
+ "saves.load": "📂 Загрузить", "saves.delete": "🗑 Удалить",
+ "saves.empty": "Сохранений пока нет.",
+ "saves.confirm_delete": "Удалить сохранение «{name}»?",
+ "saves.name_prompt": "Имя слота сохранения (буквы, цифры, _):",
+ "saves.slot_saved": "💾 Сохранено в слот: {name}",
+ "menu.mods_manage": "🧩 Моды: вкл/выкл",
+ "mods.title": "🧩 Управление модами",
+ "mods.on": "включён", "mods.off": "выключен",
+ "mods.enable": "✅ Включить", "mods.disable": "⏻ Выключить",
+ "mods.empty": "Модов нет. Положите .json в папку mods/.",
  "mode.track_short": "🛤️ Рельсы: клик по 1-й станции, затем по 2-й (700р/км)",
  "mode.station_short": "🚏 Остановка: клик в любое место карты (1200р)",
  "mode.turn_short": "🔄 Круг: клик по станции (2600р)",
@@ -87,6 +138,23 @@ EXTRA = {
  "mayor.article_desc": "📰 Newspaper article (1500) — -20% mayor, +8% love",
  "mayor.strike_desc": "✊ Strike (free, love ≥ 40%) — -35% mayor, -10% love",
  "btn.cancel_mode": "❌ Reset mode", "btn.tutorial": "🎓 Tutorial",
+ "cheat.prompt": "Enter cheat code (Latin letters, case-insensitive):",
+ "menu.choose_save": "🗂 Choose save",
+ "btn.save_slot": "🗂",
+ "hud.log_title": "📋 Dispatcher log",
+ "saves.title": "🗂 Saves",
+ "saves.name": "File", "saves.city": "City", "saves.year": "Year",
+ "saves.money": "Cash", "saves.date": "Date",
+ "saves.load": "📂 Load", "saves.delete": "🗑 Delete",
+ "saves.empty": "No saves yet.",
+ "saves.confirm_delete": 'Delete save "{name}"?',
+ "saves.name_prompt": "Save slot name (letters, digits, _):",
+ "saves.slot_saved": "💾 Saved to slot: {name}",
+ "menu.mods_manage": "🧩 Mods: on/off",
+ "mods.title": "🧩 Mod manager",
+ "mods.on": "enabled", "mods.off": "disabled",
+ "mods.enable": "✅ Enable", "mods.disable": "⏻ Disable",
+ "mods.empty": "No mods. Put .json files into the mods/ folder.",
  "mode.track_short": "🛤️ Tracks: click station A, then B (700/km)",
  "mode.station_short": "🚏 Station: click anywhere on map (1200)",
  "mode.turn_short": "🔄 Loop: click a station (2600)",
@@ -127,8 +195,10 @@ class App:
         self.fullscreen = False
         self.settings = load_settings()
         set_language(self.settings["language"])
-        load_mods()
-        self.root.title(tr("app.title"))
+        mod_errors = load_mods()
+        self.root.title(f"{tr('app.title')} v{VERSION}")
+        if mod_errors:
+            messagebox.showwarning(tr("menu.mods_reload"), "\n".join(mod_errors))
         try:
             self.root.state("zoomed")
         except Exception:
@@ -147,7 +217,7 @@ class App:
 
     def show_menu(self):
         self.clear()
-        self.root.title(tr("app.title"))
+        self.root.title(f"{tr('app.title')} v{VERSION}")
         self.root.unbind("<Escape>")
         c = tk.Frame(self.root, bg="#11111b"); c.pack(expand=True)
         tk.Label(c, text=tr("app.title"), font=("Segoe UI", 38, "bold"),
@@ -192,10 +262,12 @@ class App:
                 "pady": 8, "padx": 18, "cursor": "hand2"}
         tk.Button(card, text=tr("menu.new_game"), command=self.start_new,
                   bg="#a6e3a1", fg="#11111b", **bcfg).pack(fill="x", pady=3)
-        has_save = any(os.path.exists(p) for p in SAVE_FILES)
+        has_save = any(os.path.exists(p) for p in SAVE_FILES) or list_saves(BASE_DIR)
         if has_save:
             tk.Button(card, text=tr("menu.load_game"), command=self.load_game,
                       bg="#89b4fa", fg="#11111b", **bcfg).pack(fill="x", pady=3)
+            tk.Button(card, text=tr("menu.choose_save"), command=self.choose_save,
+                      bg="#74c7ec", fg="#11111b", **bcfg).pack(fill="x", pady=3)
         tk.Button(card, text=tr("menu.tutorial"),
                   command=lambda: show_tutorial(self.root),
                   bg="#cba6f7", fg="#11111b", **bcfg).pack(fill="x", pady=3)
@@ -211,6 +283,8 @@ class App:
                   bg="#fab387", fg="#11111b", **bcfg).pack(side="left", expand=True, fill="x", padx=2)
         tk.Button(r2, text=tr("menu.mods_reload"), command=self.reload_mods,
                   bg="#b4befe", fg="#11111b", **bcfg).pack(side="left", expand=True, fill="x", padx=2)
+        tk.Button(r2, text=tr("menu.mods_manage"), command=self.open_mod_manager,
+                  bg="#f5c2e7", fg="#11111b", **bcfg).pack(side="left", expand=True, fill="x", padx=2)
 
         tk.Button(card, text=tr("menu.exit"), command=self.root.destroy,
                   bg="#f38ba8", fg="#11111b", **bcfg).pack(fill="x", pady=(8, 0))
@@ -243,25 +317,73 @@ class App:
         path = next((p for p in SAVE_FILES if os.path.exists(p)), None)
         if not path:
             return
+        self.load_path(path)
+
+    def load_path(self, path):
+        """Загрузить сохранение по пути (с миграцией) и запустить игру."""
         try:
-            with open(path, encoding="utf-8") as f:
-                s = json.load(f)
-            defaults = [
-                ("turnarounds", []), ("custom_stations", {}),
-                ("difficulty", "normal"), ("story", True),
-                ("mayor_phase", 0), ("won", False),
-                ("sub_lvl", 1), ("trk_lvl", 1), ("plt_lvl", 0),
-                ("low_floor", False), ("async_motors", False), ("godmode", False),
-                ("tisu", False), ("sleeperless", False), ("dedicated_lanes", False),
-                ("news_key", "welcome"), ("news_mod", "none"),
-                ("mayor", 0), ("guards", 2), ("rep", 65), ("money", 20000),
-                ("built_tracks", []), ("routes", []), ("fleet", {}),
-            ]
-            for k, v in defaults:
-                s.setdefault(k, v)
+            s = load_save(path)
         except Exception as e:
             messagebox.showerror(tr("msg.error"), str(e)); return
         self.launch(s)
+
+    def choose_save(self):
+        """Диалог выбора сохранения: список слотов и автосейвов."""
+        saves = list_saves(BASE_DIR)
+        if not saves:
+            messagebox.showinfo(tr("saves.title"), tr("saves.empty"))
+            return
+        win = tk.Toplevel(self.root)
+        win.title(tr("saves.title")); win.geometry("640x360")
+        win.configure(bg="#1e1e2e"); win.bind("<Escape>", lambda e: win.destroy())
+        cols = ("name", "city", "year", "money", "date")
+        tree = ttk.Treeview(win, columns=cols, show="headings", height=10)
+        for col, text in zip(cols, (tr("saves.name"), tr("saves.city"),
+                                    tr("saves.year"), tr("saves.money"),
+                                    tr("saves.date"))):
+            tree.heading(col, text=text)
+            tree.column(col, width=110 if col != "name" else 220, anchor="w")
+        for i, sv in enumerate(saves):
+            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(sv["mtime"]))
+            tree.insert("", "end", iid=str(i),
+                        values=(sv["name"], city_display_name(sv["city"]),
+                                sv["year"], sv["money"], when))
+        tree.pack(fill="both", expand=True, padx=12, pady=12)
+        tree.selection_set("0")
+
+        def selected():
+            sel = tree.selection()
+            return saves[int(sel[0])] if sel else None
+
+        def do_load():
+            sv = selected()
+            if sv:
+                win.destroy(); self.load_path(sv["path"])
+
+        def do_delete():
+            sv = selected()
+            if not sv:
+                return
+            if messagebox.askyesno(tr("saves.delete"),
+                                   tr("saves.confirm_delete", name=sv["name"]),
+                                   parent=win):
+                try:
+                    os.remove(sv["path"])
+                except Exception as e:
+                    messagebox.showerror(tr("msg.error"), str(e), parent=win)
+                    return
+                win.destroy(); self.choose_save()
+
+        bf = tk.Frame(win, bg="#1e1e2e"); bf.pack(pady=(0, 12))
+        b = {"font": ("Segoe UI", 10, "bold"), "relief": "flat",
+             "padx": 14, "pady": 6, "cursor": "hand2"}
+        tk.Button(bf, text=tr("saves.load"), command=do_load,
+                  bg="#a6e3a1", fg="#11111b", **b).pack(side="left", padx=6)
+        tk.Button(bf, text=tr("saves.delete"), command=do_delete,
+                  bg="#f38ba8", fg="#11111b", **b).pack(side="left", padx=6)
+        tk.Button(bf, text=tr("btn.close"), command=win.destroy,
+                  bg="#89b4fa", fg="#11111b", **b).pack(side="left", padx=6)
+        tree.bind("<Double-1>", lambda e: do_load())
 
     def launch(self, s):
         self.clear()
@@ -326,7 +448,55 @@ class App:
         MapEditor(self.root, self.show_menu)
 
     def reload_mods(self):
-        load_mods(); self.show_menu()
+        errors = load_mods()
+        if errors:
+            messagebox.showwarning(tr("menu.mods_reload"), "\n".join(errors))
+        self.show_menu()
+
+    def open_mod_manager(self):
+        """Менеджер модов: включение/выключение без удаления файлов."""
+        win = tk.Toplevel(self.root)
+        win.title(tr("mods.title")); win.geometry("520x420")
+        win.configure(bg="#1e1e2e")
+        body = tk.Frame(win, bg="#1e1e2e")
+        body.pack(fill="both", expand=True, padx=16, pady=12)
+
+        def close():
+            win.destroy(); self.show_menu()
+
+        win.bind("<Escape>", lambda e: close())
+        win.protocol("WM_DELETE_WINDOW", close)
+
+        def rebuild():
+            for w in body.winfo_children():
+                w.destroy()
+            entries = mod_files()
+            if not entries:
+                tk.Label(body, text=tr("mods.empty"), fg="#a6adc8", bg="#1e1e2e",
+                         font=("Segoe UI", 11)).pack(pady=20)
+            for path, enabled in entries:
+                row = tk.Frame(body, bg="#181825"); row.pack(fill="x", pady=3)
+                state = tr("mods.on") if enabled else tr("mods.off")
+                tk.Label(row, text=f"{os.path.basename(path)}  —  {state}",
+                         fg="#cdd6f4" if enabled else "#6c7086", bg="#181825",
+                         font=("Segoe UI", 10), anchor="w").pack(side="left", padx=8, pady=6)
+
+                def flip(p=path):
+                    toggle_mod(p)
+                    errors = load_mods()
+                    if errors:
+                        messagebox.showwarning(tr("mods.title"), "\n".join(errors))
+                    rebuild()
+
+                tk.Button(row, text=tr("mods.disable") if enabled else tr("mods.enable"),
+                          command=flip, bg="#f38ba8" if enabled else "#a6e3a1",
+                          fg="#11111b", font=("Segoe UI", 9, "bold"), relief="flat",
+                          padx=10, pady=4, cursor="hand2").pack(side="right", padx=8)
+            tk.Button(body, text=tr("btn.close"), command=close, bg="#89b4fa",
+                      fg="#11111b", font=("Segoe UI", 10, "bold"), relief="flat",
+                      padx=14, pady=6, cursor="hand2").pack(pady=10)
+
+        rebuild()
 
 
 class GameSession:
@@ -382,6 +552,8 @@ class GameSession:
                   bg="#313244", fg="#f9e2af", **b).pack(side="right", padx=3)
         tk.Button(rt, text=tr("btn.save"), command=self.save,
                   bg="#313244", fg="#a6e3a1", **b).pack(side="right", padx=3)
+        tk.Button(rt, text=tr("btn.save_slot"), command=self.save_slot,
+                  bg="#313244", fg="#74c7ec", **b).pack(side="right", padx=3)
 
         nb = tk.Frame(self.root, bg="#1e1e2e", pady=4, padx=14); nb.pack(fill="x")
         self.lbl_news = tk.Label(nb, text="", font=("Segoe UI", 9, "bold"),
@@ -403,7 +575,7 @@ class GameSession:
 
         lf = tk.Frame(mid, bg="#181825", width=360)
         lf.pack(side="right", fill="y"); lf.pack_propagate(False)
-        tk.Label(lf, text="📋 Сводка диспетчера", font=("Segoe UI", 10, "bold"),
+        tk.Label(lf, text=tr("hud.log_title"), font=("Segoe UI", 10, "bold"),
                  fg="#89b4fa", bg="#181825").pack(pady=5)
         log_wrap = tk.Frame(lf, bg="#181825")
         log_wrap.pack(fill="both", expand=True, padx=6, pady=6)
@@ -1254,6 +1426,7 @@ class GameSession:
 
     def save(self):
         try:
+            self.s["version"] = VERSION
             with open(SAVE_FILE, "w", encoding="utf-8") as f:
                 json.dump(self.s, f, ensure_ascii=False, indent=2)
             self.log(tr("saved_ok"))
@@ -1261,30 +1434,33 @@ class GameSession:
         except Exception as e:
             messagebox.showerror(tr("msg.error"), str(e))
 
+    def save_slot(self):
+        """Сохранить игру в именованный слот (выбор сохранений в меню)."""
+        name = simpledialog.askstring(tr("btn.save_slot"), tr("saves.name_prompt"))
+        if not name:
+            return
+        try:
+            path = slot_path(BASE_DIR, name)
+            self.s["version"] = VERSION
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(self.s, f, ensure_ascii=False, indent=2)
+        except Exception as e:
+            messagebox.showerror(tr("msg.error"), str(e))
+            return
+        self.log(tr("saves.slot_saved", name=os.path.basename(path)))
+        messagebox.showinfo(tr("msg.saved"),
+                            tr("saves.slot_saved", name=os.path.basename(path)))
+
     def cheat(self):
-        win = tk.Toplevel(self.root)
-        win.title(tr("btn.cheat")); win.geometry("360x240")
-        win.configure(bg="#1e1e2e"); self.add_popup(win)
+        """Классическое чит-меню: ввод чит-кода латиницей (кнопка «⌨️»).
 
-        def add_money():
-            self.s["money"] += 100000
-            self.update_ui()
-
-        def toggle_god():
-            self.s["godmode"] = not self.s.get("godmode", False)
-            self.log(f"Cheat godmode: {self.s['godmode']}")
-
-        def fix_rep():
-            self.s["rep"] = 100
-            self.s["mayor"] = 0
-            self.update_ui()
-
-        for txt, cmd in [("+100000 руб.", add_money),
-                         ("Godmode on/off", toggle_god),
-                         ("Любовь 100% / Мэр 0%", fix_rep)]:
-            tk.Button(win, text=txt, command=cmd, bg="#f9e2af", fg="#11111b",
-                      font=("Segoe UI", 10, "bold"), relief="flat",
-                      padx=10, pady=8, cursor="hand2").pack(fill="x", padx=20, pady=8)
+        Список кодов — в README и в docstring ``core.apply_cheat``.
+        """
+        code = simpledialog.askstring(tr("btn.cheat"), tr("cheat.prompt"))
+        if not code:
+            return
+        self.log(apply_cheat(self.s, code))
+        self.update_ui()
 
     def confirm_menu(self, skip_ask=False):
         if not skip_ask:
@@ -1299,7 +1475,40 @@ class GameSession:
         self.root.unbind("<KeyPress>")
         self.root.unbind("<Escape>")
         self.back_cb()
+def show_splash(root: tk.Tk, duration_ms: int = 3000) -> None:
+    """Заставка перед игрой: чёрный экран с титрами проекта.
+
+    Закрывается кликом, любой клавишей или через ``duration_ms``.
+    """
+    splash = tk.Toplevel(root)
+    splash.overrideredirect(True)
+    splash.attributes("-topmost", True)
+    splash.configure(bg="#000000")
+    w = splash.winfo_screenwidth(); h = splash.winfo_screenheight()
+    splash.geometry(f"{w}x{h}+0+0")
+    tk.Label(splash, text="ET2M 067", font=("Segoe UI", 54, "bold"),
+             fg="#f9e2af", bg="#000000").place(relx=0.5, rely=0.42, anchor="center")
+    tk.Label(splash, text="QWEN \\ DEEPSEEK \\ Google AI",
+             font=("Segoe UI", 16), fg="#a6adc8",
+             bg="#000000").place(relx=0.5, rely=0.55, anchor="center")
+    tk.Label(splash, text=f"v{VERSION} by ЭТ2М067",
+             font=("Segoe UI", 12, "bold"), fg="#6c7086",
+             bg="#000000").place(relx=0.5, rely=0.95, anchor="center")
+
+    def close(event=None):
+        try:
+            splash.destroy()
+        except Exception:
+            pass
+
+    splash.bind("<Button-1>", close)
+    splash.bind("<KeyPress>", close)
+    splash.after(duration_ms, close)
+    splash.focus_set()
+
+
 if __name__ == "__main__":
     root = tk.Tk()
     app = App(root)
+    show_splash(root)
     root.mainloop()

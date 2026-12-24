@@ -9,8 +9,7 @@ CITIES = {
         "vok": ("Ж/д Вокзал", 560, 740, 150), "yuz": ("Южный", 920, 720, 135),
         "him": ("Химволокно", 1260, 620, 90), "kon": ("Константиновка", 1240, 430, 80),
     },
-    "start_tracks": [["mig","vag"],["vag","rch"],["rch","cnt"],["cnt","vok"],["pro","cnt"],    
-                 ["mos","lom"],["lom","obu"],["obu","ryb"],["rzh","lom"],],
+    "start_tracks": [["mig","vag"],["vag","rch"],["rch","cnt"],["cnt","vok"],["pro","cnt"]],
     "start_routes": [
         {"name": "Маршрут №5", "stops": ["vag","rch","cnt","vok"], "color": "#f77f00"},
         {"name": "Маршрут №11", "stops": ["mig","vag","rch","cnt","pro"], "color": "#00b4d8"},

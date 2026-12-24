@@ -1,7 +1,11 @@
 import math
-from data_trams import TRAMS, TWO_CAB_TRAMS
+from data_trams import TRAMS, TWO_CAB_TRAMS, TRAM_LENGTHS
 
-def tram_length(model_id):
+def tram_length(model_id: str) -> int:
+    """Длина кузова в пикселях: сначала данные (в т.ч. из модов), затем эвристика."""
+    length = TRAM_LENGTHS.get(model_id)
+    if isinstance(length, (int, float)) and length > 0:
+        return int(length)
     name = TRAMS.get(model_id, ("",))[0]
     if "3-секц" in name or "Невский" in name or "Лев" in name or "KT8D5" in name:
         return 34
